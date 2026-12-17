@@ -1,0 +1,26 @@
+# EXAMPLE PROFILE — replace every value before using real data.
+# This file contains non-secret agent preferences only. Schedules, limits, and
+# notification policies belong to platform operating policies.
+profile:
+  label: "EXAMPLE PROFILE — replace me"
+  headline: "Example platform engineer"
+  skills: ["python", "distributed systems", "postgresql"]
+  locations: ["Remote (Europe)"]
+  remote_ok: true
+  years_experience: 3
+criteria:
+  titles: ["Platform Engineer", "Backend Engineer"]
+  keywords: ["python", "platform", "distributed systems"]
+  excluded_keywords: ["unpaid", "commission only"]
+  seniority: ["mid", "senior"]
+  max_age_days: 14
+ranking:
+  priorities: ["interesting work", "remote flexibility"]
+  min_fit_score: 0.5
+  max_items: 10
+sources:
+  lever:
+    enabled: false
+    sites: [] # Add explicit company site slugs; no broad scraping.
+  example_feed:
+    enabled: false
