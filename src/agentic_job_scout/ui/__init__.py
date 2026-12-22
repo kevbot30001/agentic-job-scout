@@ -10,12 +10,13 @@ import logging
 from typing import Any
 
 from agentic_sdk.contracts import ReportItem, UiRun, UiTrackedItem
-from agentic_sdk.ui import Attention, ServiceUI, Stage, Tab, UiContext, Widget
+from agentic_sdk.ui import Attention, Digest, Message, ServiceUI, Stage, Tab, UiContext, Widget
 
 from ..operations import SUPPORTED_OPERATIONS
 from ..store import JobStore
 from . import text
 from .markdown import report_markdown, salary_text
+from .recap import recap
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,11 @@ def build_ui(store: JobStore) -> ServiceUI:
         stylesheet="ui.css",
         primary_operation=SUPPORTED_OPERATIONS[0],
         private_config=("profile.resume",),
+        message=Message(
+            operation="analyze_posting",
+            help="Send a link to a job posting, or paste its full text, to analyze it.",
+            started="Reading the posting. The analysis arrives here in a minute or two.",
+        ),
         stages={
             "collect_and_report": (
                 Stage("preparing", "Prepare", "Load your profile, watch list and tracker."),
@@ -295,5 +301,9 @@ def build_ui(store: JobStore) -> ServiceUI:
     @ui.markdown
     def markdown(ctx: UiContext) -> str:
         return report_markdown(ctx.report.envelope)
+
+    @ui.digest
+    def digest(ctx: UiContext) -> Digest:
+        return recap(ctx.report.envelope)
 
     return ui

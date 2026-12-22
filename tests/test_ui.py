@@ -21,6 +21,7 @@ from agentic_sdk.contracts import (
 )
 
 from agentic_job_scout.config import JobScoutConfig
+from agentic_job_scout.operations import OPERATION_INPUT_SCHEMAS
 from agentic_job_scout.ui import build_ui
 from agentic_job_scout.ui.text import board_name, board_via, company, is_boilerplate
 
@@ -548,3 +549,38 @@ def test_a_saved_and_rated_job_shows_both():
     )
     reader = html[html.index("<h2>ML Engineer</h2>") :]
     assert reader.count('aria-pressed="true"') == 2
+
+
+# --- Telegram recap -----------------------------------------------------------------------------
+
+
+def recap_of(*items: dict[str, Any]):
+    return asyncio.run(build_ui(Store()).render_digest(request(report=report(list(items)))))
+
+
+def test_the_recap_lists_attention_then_the_top_jobs():
+    made = recap_of(
+        job_update("u1", "closed", "The posting was taken down"), *JOBS, suggestion("Initech")
+    )
+    lines = made.html.split("\n")
+    assert lines[0] == "<b>AI jobs</b>"
+    assert lines[1].startswith("⊘ The posting was taken down: <a ")
+    assert lines[3] == "2 new for you out of 8,763 open postings"
+    assert lines[5].startswith("1. <a ") and "ML Engineer</a> · Acme AI" in lines[5]
+    assert lines[5].endswith("9/10")
+    assert "Initech" not in made.html  # suggestions stay in the report
+    assert made.save == [job["id"] for job in JOBS]  # and get no button
+
+
+def test_the_recap_of_one_analyzed_posting():
+    job = job_item("a1", "Applied Scientist", "Acme AI", pick="analyzed")
+    job["service_fields"]["filter"] = {"reason": "Based in New York; you want Singapore."}
+    text = recap_of(job).html
+    assert "Applied Scientist" in text and "⚠ Based in New York" in text
+
+
+def test_a_message_to_the_bot_starts_an_analysis():
+    message = build_ui(Store()).describe().message
+    properties = OPERATION_INPUT_SCHEMAS[message.operation]["properties"]
+    assert {message.link_field, message.text_field} <= set(properties)
+    assert message.max_text == properties[message.text_field]["maxLength"]

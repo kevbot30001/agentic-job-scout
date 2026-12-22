@@ -28,6 +28,7 @@ from typing import Any
 from agentic_sdk.contracts import (
     CollectionWindow,
     CoverageInfo,
+    Feedback,
     FunnelStage,
     ReportEnvelope,
     SourceCheckpoint,
@@ -99,30 +100,7 @@ class PendingCommit:
     markers: list[str] = field(default_factory=list)
 
 
-@dataclass(frozen=True, slots=True)
-class FeedbackSignal:
-    title: str
-    text: str
-
-
-def parse_feedback(raw: Any) -> tuple[list[FeedbackSignal], list[FeedbackSignal]]:
-    if not isinstance(raw, dict):
-        return [], []
-
-    def signals(key: str) -> list[FeedbackSignal]:
-        out = []
-        for entry in raw.get(key) or []:
-            if isinstance(entry, dict) and str(entry.get("title") or "").strip():
-                title = str(entry["title"]).strip()
-                out.append(FeedbackSignal(title=title, text=str(entry.get("text") or title)))
-        return out[:50]
-
-    return signals("liked"), signals("disliked")
-
-
-def build_anchors(
-    config: JobScoutConfig, liked: list[FeedbackSignal], disliked: list[FeedbackSignal]
-) -> list[Anchor]:
+def build_anchors(config: JobScoutConfig, feedback: Feedback) -> list[Anchor]:
     profile = config.profile
     anchors: list[Anchor] = []
     if profile.summary.strip():
@@ -131,8 +109,8 @@ def build_anchors(
     anchors += [Anchor("secondary", role, role) for role in profile.secondary_roles]
     if profile.resume.strip():
         anchors.append(Anchor("resume", "your résumé", resume_for_model(config)[:3000]))
-    anchors += [Anchor("liked", f"a job you saved: “{s.title}”", s.text) for s in liked]
-    anchors += [Anchor("disliked", s.title, s.text) for s in disliked]
+    anchors += [Anchor("liked", f"a job you saved: “{s.title}”", s.words) for s in feedback.liked]
+    anchors += [Anchor("disliked", s.title, s.words) for s in feedback.disliked]
     return anchors
 
 
@@ -440,7 +418,7 @@ class JobScoutAgent:
         now = self._now()
         notes: list[str] = []
         warnings: list[str] = []
-        liked, disliked = parse_feedback(ctx.operation_input.get("feedback"))
+        feedback = Feedback.model_validate(ctx.operation_input.get("feedback") or {})
         tracked = parse_tracked(ctx.operation_input.get("tracked"))
         max_items = config.ranking.max_items
         requested = ctx.operation_input.get("max_items")
@@ -602,7 +580,7 @@ class JobScoutAgent:
         watched = {company_key(ref.name) for ref in config.companies.watch}
         ranking = await rank_postings(
             [(posting, job_id) for posting, job_id, _ in passed],
-            build_anchors(config, liked, disliked),
+            build_anchors(config, feedback),
             store=self.store,
             embedder=embedder,
             keywords=list(config.profile.keywords),
@@ -618,7 +596,8 @@ class JobScoutAgent:
         hydrated_by_id = {p.posting_id: p for p in hydrated}
         shortlist = [r for r in shortlist if r.posting.posting_id in hydrated_by_id]
         context = SeekerContext(
-            liked_titles=[s.title for s in liked], disliked_titles=[s.title for s in disliked]
+            liked_titles=[s.title for s in feedback.liked],
+            disliked_titles=[s.title for s in feedback.disliked],
         )
         judgments = {}
         if shortlist:

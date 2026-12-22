@@ -9,30 +9,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from agentic_sdk.contracts import FEEDBACK_SCHEMA, TRACKED_SCHEMA
+
 SERVICE_ID = "job-scout"
 SUPPORTED_OPERATIONS = ["collect_and_report", "analyze_posting", "prepare_application"]
-
-_FEEDBACK_SIGNAL = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["title"],
-    "properties": {
-        "title": {"type": "string", "minLength": 1, "maxLength": 500},
-        "text": {"type": "string", "maxLength": 4000},
-    },
-}
-
-_TRACKED_JOB = {
-    "type": "object",
-    "additionalProperties": True,
-    "required": ["item_id", "status"],
-    "properties": {
-        "item_id": {"type": "string", "maxLength": 200},
-        "status": {"type": "string", "maxLength": 40},
-        "status_since": {"type": ["string", "null"], "maxLength": 40},
-        "deadline_at": {"type": ["string", "null"], "maxLength": 40},
-    },
-}
 
 OPERATION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "collect_and_report": {
@@ -45,21 +25,8 @@ OPERATION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                 "maximum": 40,
                 "description": "Cap on jobs in this report (never above ranking.max_items).",
             },
-            "feedback": {
-                "type": "object",
-                "additionalProperties": False,
-                "description": "Supplied by the platform: jobs you saved or dismissed.",
-                "properties": {
-                    "liked": {"type": "array", "maxItems": 50, "items": _FEEDBACK_SIGNAL},
-                    "disliked": {"type": "array", "maxItems": 50, "items": _FEEDBACK_SIGNAL},
-                },
-            },
-            "tracked": {
-                "type": "array",
-                "maxItems": 200,
-                "description": "Supplied by the platform: jobs on your application tracker.",
-                "items": _TRACKED_JOB,
-            },
+            "feedback": FEEDBACK_SCHEMA,
+            "tracked": TRACKED_SCHEMA,
         },
     },
     "analyze_posting": {
