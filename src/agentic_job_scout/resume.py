@@ -3,8 +3,7 @@
     uv run job-scout-resume ~/cv.pdf            # prints the text
     uv run job-scout-resume ~/cv.pdf --redacted # what the model will see
 
-Paste the output into Settings → profile → résumé. The Settings page also
-accepts a PDF directly.
+Paste the output into Job Scout's Profile tab, under Résumé.
 """
 
 from __future__ import annotations

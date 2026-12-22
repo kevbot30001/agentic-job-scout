@@ -720,7 +720,7 @@ class JobScoutAgent:
             if config.analysis.fit_check and not config.profile.resume.strip():
                 notes.append(
                     "No résumé in your profile, so requirements were not checked against your "
-                    "background. Add profile.resume in Settings."
+                    "background. Add it on the Profile tab."
                 )
 
         # 6. Tracked jobs ----------------------------------------------------------------

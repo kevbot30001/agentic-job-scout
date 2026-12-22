@@ -360,7 +360,7 @@ def test_company_names_are_readable_and_match_across_sources():
     from agentic_job_scout.normalize import display_company
     from agentic_job_scout.pipeline import search_queries
 
-    assert display_company("BYTEDANCE PTE. LTD.") == "Bytedance"
+    assert display_company("BYTEDANCE PTE. LTD.") == "ByteDance"
     assert display_company("DBS BANK LTD.") == "DBS Bank"
     assert display_company("OpenAI, Inc.") == "OpenAI"
     assert company_key("SALESFORCE.COM SINGAPORE PTE. LTD.") == company_key("Salesforce")

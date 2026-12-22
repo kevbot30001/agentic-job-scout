@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 from agentic_sdk.wrapper import AgentSpec, create_app
 from fastapi import FastAPI
@@ -10,6 +11,7 @@ from .config import CONFIG_SCHEMA, EXAMPLE_CONFIG
 from .operations import OPERATION_INPUT_SCHEMAS, SERVICE_ID, SUPPORTED_OPERATIONS
 from .pipeline import JobScoutAgent
 from .store import JobStore
+from .ui import build_ui
 
 DEFAULT_RUN_DATABASE_URL = "sqlite+aiosqlite:///./agent_runs.db"
 
@@ -35,7 +37,13 @@ def create_service_app(
         database_url or os.environ.get("AGENTIC_RUN_DATABASE_URL") or DEFAULT_RUN_DATABASE_URL
     )
     agent = agent or JobScoutAgent(JobStore(resolved_url))
-    return create_app(spec, agent.handle, database_url=resolved_url, on_success=agent.on_success)
+    pages = build_ui(agent.store)
+    return create_app(
+        replace(spec, ui=pages),
+        agent.handle,
+        database_url=resolved_url,
+        on_success=agent.on_success,
+    )
 
 
 app = create_service_app()

@@ -1,0 +1,99 @@
+{# One job in full, and the forms around it. #}
+{% import "kit.html" as k %}
+
+{% macro deadline(ctx, value) %}{% set days = ctx.days_until(value) %}{% if days is not none %}<span class="{{ 'dl' if days <= 7 else 'mut' }}" title="{{ ctx.when(value, 'long') }}">{{ deadline_text(days) }}</span>{% endif %}{% endmacro %}
+
+{% macro track(ctx, item_id, current, next, first=none) %}
+<form method="post" action="{{ ctx.post('items', item_id, 'track') }}" class="trk" data-live>
+  <input type="hidden" name="next" value="{{ next }}">
+  <select name="status" aria-label="Application status" data-autosubmit>
+    <option value=""{{ ' selected' if not current }}>{{ first or ('Stop tracking' if current else 'Track…') }}</option>
+    {% for key, label, _ in STAGES %}<option value="{{ key }}"{{ ' selected' if key == current }}>{{ label }}</option>{% endfor %}
+    {% for key, label in FINISHED %}<option value="{{ key }}"{{ ' selected' if key == current }}>{{ label }}</option>{% endfor %}
+  </select>
+  <button class="btn nojs">Move</button>
+</form>
+{% endmacro %}
+
+{% macro requirement(req, checked) %}
+<li class="{{ req.status if checked else 'unknown' }}"><div>{{ req.text }}{% if req.quote %}<q>{{ req.quote }}</q>{% endif %}{% if req.resume_evidence %}<small>Your résumé: “{{ req.resume_evidence }}”</small>{% endif %}</div></li>
+{% endmacro %}
+
+{% macro job(ctx, item, has_resume, following=none, run=none, note=none) %}
+{% set f = item.service_fields %}
+{% set fit = f.fit or {} %}
+{% set process = f.process or {} %}
+{% set checked = (f.fit_summary or {}).checked_against_resume %}
+{% set tracked = ctx.tracked(item.id) %}
+{% set team = f.team or f.department or '' %}
+<div class="meta">{{ k.score(fit.score, (fit.score or 0) >= 8, 'Fit') }}{% if checked %}<span>meets {{ f.fit_summary.must_met }} of {{ f.fit_summary.must_total }} required</span>{% endif %}{% if f.source %}<span>{{ f.source.label }}</span>{% endif %}{% if item.dates.published_at %}<span>posted {{ k.ago(ctx, item.dates.published_at) }}</span>{% endif %}{{ deadline(ctx, item.dates.deadline_at) }}</div>
+<h2>{{ f.role_title or item.title }}</h2>
+<p class="mut">{{ f.company | company }}{% if team and team | length <= 60 and team != f.company and '"' not in team %} · {{ team }}{% endif %}{% if f.location_label %} · {{ f.location_label }}{% endif %}</p>
+<div class="chips">
+  {% if f.workplace %}<span class="tag">{{ WORKPLACE.get(f.workplace, f.workplace) }}</span>{% endif %}
+  {% if f.employment_type in EMPLOYMENT %}<span class="tag">{{ EMPLOYMENT[f.employment_type] }}</span>{% endif %}
+  {% if f.seniority and not f.seniority_is_guess %}<span class="tag">{{ f.seniority }}</span>{% endif %}
+  {% if f.salary | salary %}<span class="tag core">{{ f.salary | salary }}</span>{% endif %}
+  {% if f.min_years_experience %}<span class="tag">{{ f.min_years_experience }}+ years</span>{% endif %}
+  {% if fit.secondary %}<span class="tag">secondary role</span>{% endif %}
+  {% for flag in f.flags or [] if flag in FLAGS %}<span class="tag {{ FLAGS[flag][1] }}">{{ FLAGS[flag][0] }}</span>{% endfor %}
+</div>
+<div class="act"><a class="btn pri" href="{{ f.apply_url or item.source_url }}" target="_blank">Apply ↗</a>
+  {{ track(ctx, item.id, tracked.status if tracked else none, ctx.here) }}
+  {{ k.feedback(ctx, item.id, ('Save', 'More like this', 'Not for me'), quiet=true) }}
+  {% if following %}<a class="btn q" href="{{ ctx.url(run=run, item=following.id) }}" data-swap>Next job</a>{% endif %}</div>
+{% if note %}<div class="notice warn">{{ note }}</div>{% endif %}
+{% if f.tldr %}<p class="lede">{{ f.tldr }}</p>{% endif %}
+<div class="whyb"><b>Why it fits</b>{{ (f.why_it_fits or item.relevance) | whole_sentences }}</div>
+{% set watch = (f.watch_outs or []) | reject('boilerplate') | list %}
+{% if watch %}<h4>Watch out</h4><ul class="ul">{% for text in watch %}<li>{{ text }}</li>{% endfor %}</ul>{% endif %}
+{% if f.requirements %}
+{% set musts = f.requirements | rejectattr('kind', 'equalto', 'nice') | list %}
+{% set nice = f.requirements | selectattr('kind', 'equalto', 'nice') | list %}
+<h4>Requirements</h4>
+{% if not checked %}<p class="mut small">{% if has_resume %}Not checked against your résumé in this run.{% else %}<a href="{{ ctx.url('profile') }}">Add your résumé</a> to see which you meet.{% endif %}</p>{% endif %}
+{% if musts %}<ul class="req">{% for req in musts %}{{ requirement(req, checked) }}{% endfor %}</ul>{% endif %}
+{% if nice %}<h4>Nice to have</h4><ul class="req">{% for req in nice %}{{ requirement(req, checked) }}{% endfor %}</ul>{% endif %}
+{% endif %}
+{% if process.documents or process.steps or f.questions or process.deadline_quote or process.authorization %}
+<h4>How to apply</h4>
+{% if process.documents %}<ul class="ul">{% for doc in process.documents %}<li>{{ doc.name }}{% if not doc.required %} <span class="mut">optional</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if process.steps %}<ol class="ol">{% for step in process.steps %}<li>{{ step.text }}</li>{% endfor %}</ol>{% endif %}
+{% if process.deadline_quote %}<p>Deadline, as stated: “{{ process.deadline_quote }}”</p>{% endif %}
+{% if process.authorization %}<p>Work authorization: {{ process.authorization.text }} <span class="mut">“{{ process.authorization.quote }}”</span></p>{% endif %}
+{% if f.questions %}<details><summary>Questions on the form · {{ f.questions | length }}</summary><ul class="ul">{% for q in f.questions[:20] %}<li>{{ q.label }}{% if q.required %} <span class="mut">required</span>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+{% endif %}
+{% if f.skills %}<div class="chips">{% for skill in f.skills[:10] %}<span>{{ skill }}</span>{% endfor %}</div>{% endif %}
+{% if f.description_excerpt %}<details><summary>From the posting</summary><p>{{ f.description_excerpt }}…</p></details>{% endif %}
+<details class="draft"><summary>Draft an application</summary>
+  {% if has_resume %}
+  <form method="post" action="{{ ctx.post('operations', 'prepare_application') }}">
+    <input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="next" value="{{ ctx.here }}">
+    <p class="mut">Writes a cover letter, résumé bullets and answers from your résumé and the posting only. Anything it can't back up is marked.</p>
+    <label class="f"><b>Extra material</b><small>Optional: project notes, a past cover letter</small><textarea class="in1" name="materials" rows="3"></textarea></label>
+    <button class="btn">Draft my application</button>
+  </form>
+  {% else %}<p class="mut">Drafts are written only from your résumé, so <a href="{{ ctx.url('profile') }}">add it first</a>.</p>{% endif %}
+</details>
+{% endmacro %}
+
+{% macro update(ctx, item) %}
+{% set f = item.service_fields %}
+<li><div><b>{{ f.headline or item.title }}</b> <a href="{{ item.source_url }}" target="_blank">{{ f.role_title or item.title }}</a> at {{ f.company | company }}. {{ f.detail or '' }}
+{% if f.changes %}<ul>{% for change in f.changes %}<li><span class="mono mut">{{ change.field }}</span> {% if change.before %}<del>{{ change.before }}</del>{% endif %} {% if change.after %}<ins>{{ change.after }}</ins>{% endif %}</li>{% endfor %}</ul>{% endif %}</div>
+{% if f.suggested_status and f.job_item_id %}<form method="post" action="{{ ctx.post('items', f.job_item_id, 'track') }}" data-live><input type="hidden" name="next" value="{{ ctx.here }}"><button class="btn sm" name="status" value="{{ f.suggested_status }}">Mark {{ f.suggested_status }}</button></form>{% endif %}</li>
+{% endmacro %}
+
+{% macro sentences(parts) %}{% for part in parts or [] %}{% if part.unsupported %}<mark title="Not in your résumé or the posting: {{ part.unsupported | join(', ') }}">{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %} {% endfor %}{% endmacro %}
+
+{% macro application_kit(ctx, item) %}
+{% set f = item.service_fields %}
+<h2>{{ f.role_title or item.title }}</h2><p class="mut">{{ f.company | company }}</p>
+<div class="act"><a class="btn pri" href="{{ f.apply_url or item.source_url }}" target="_blank">Open the application ↗</a>{% if f.job_item_id %}{% set tracked = ctx.tracked(f.job_item_id) %}{{ track(ctx, f.job_item_id, tracked.status if tracked else none, ctx.here) }}{% endif %}</div>
+<div class="notice{{ ' warn' if f.flagged }}">{% if f.flagged %}<b>{{ f.flagged | count('passage') }} marked.</b> They mention things that are neither in your résumé nor in the posting. Fix or remove them before sending.{% else %}Every sentence is backed by your résumé or the posting. Still read it before sending.{% endif %}</div>
+{% if f.cover_letter %}<h4>Cover letter</h4><p class="letter">{{ sentences(f.cover_letter) }}</p>{% endif %}
+{% if f.resume_bullets %}<h4>Résumé bullets for this job</h4><ul class="ul">{% for b in f.resume_bullets %}<li>{% if not b.grounded or b.unsupported %}<mark>{{ b.text }}</mark>{% else %}{{ b.text }}{% endif %}<small class="mut">{{ 'From: “' ~ b.based_on ~ '”' if b.based_on else 'Not traced to your résumé' }}</small></li>{% endfor %}</ul>{% endif %}
+{% for a in f.answers or [] %}<h4>{{ a.question }}</h4><p class="letter">{{ sentences(a.answer) }}</p>{% endfor %}
+{% if f.checklist %}<h4>Before you submit</h4><ul class="ul">{% for text in f.checklist %}<li>{{ text }}</li>{% endfor %}</ul>{% endif %}
+{% if f.talking_points %}<h4>For the interview</h4><ul class="ul">{% for text in f.talking_points %}<li>{{ text }}</li>{% endfor %}</ul>{% endif %}
+{% endmacro %}

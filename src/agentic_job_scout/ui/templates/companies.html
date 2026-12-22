@@ -1,0 +1,25 @@
+{% import "kit.html" as k %}
+{% macro change(value, action, label) %}<form method="post" action="{{ ctx.post('list') }}" class="inline" data-live><input type="hidden" name="path" value="companies.watch"><input type="hidden" name="value" value="{{ value }}"><input type="hidden" name="next" value="{{ ctx.here }}"><button class="btn sm" name="action" value="{{ action }}" aria-label="{{ label }} {{ value }}">{{ label }}</button></form>{% endmacro %}
+<div class="hd"><h1>Companies</h1><span class="mut">{{ total }} boards and searches, read every run</span></div>
+{% if suggestions %}
+<div class="h3 first">Worth watching <span>several good fits, not on your list</span></div>
+<div class="box"><table><tbody>
+{% for item in suggestions %}
+{% set jobs = item.service_fields.jobs or [] %}
+<tr><td><b>{{ (item.service_fields.company or item.title) | company }}</b><br><span class="mut">{{ jobs[:2] | join(', ') if jobs else item.relevance }}{% if jobs | length > 2 %} and {{ jobs | length - 2 }} more{% endif %}</span></td><td class="num">{{ change((item.service_fields.company or item.title) | company, 'add', 'Watch') }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+<div class="h3">Your watch list <span>always read, ranked higher</span></div>
+<div class="box"><table><tbody>
+{% for company in watch %}<tr><td><b>{{ company.name }}</b></td><td class="num">{{ change(company.name, 'remove', 'Remove') }}</td></tr>{% endfor %}
+<tr><td colspan="2"><form method="post" action="{{ ctx.post('list') }}" class="pl" data-live><input type="hidden" name="path" value="companies.watch"><input type="hidden" name="next" value="{{ ctx.here }}"><input class="in1" name="value" aria-label="Company to watch" placeholder="Add a company"><button class="btn">Watch</button></form></td></tr>
+</tbody></table></div>
+<div class="h3">Boards</div>
+{% if rows %}
+<div class="box"><table><thead><tr><th>Company</th><th class="hide">Read through</th><th class="num">Postings</th><th>Last read</th></tr></thead><tbody>
+{% for row in rows %}<tr><td><b>{{ row.name }}</b></td><td class="hide mut">{{ row.via }}</td><td class="num">{{ row.last_count | number }}</td><td>{% if row.consecutive_failures %}{{ k.status('warn', 'failed') }}{% else %}{{ k.status('', ctx.when(row.last_attempt_at)) }}{% endif %}</td></tr>
+{% if row.consecutive_failures and row.last_error %}<tr class="err"><td colspan="4" class="mut">{{ row.last_error | truncate(160) }}</td></tr>{% endif %}{% endfor %}
+</tbody></table></div>
+{% if rows | length < total %}<p class="act"><a class="btn" href="{{ ctx.url(all=1) }}" data-swap>Show all {{ total }}</a></p>{% endif %}
+{% else %}{{ k.empty('No board read yet', 'They appear here after the first run.') }}{% endif %}

@@ -1,0 +1,13 @@
+{% import "kit.html" as k %}
+{% macro back(run) %}<span class="up">{{ k.hide_button(ctx, run.report_id, run.hidden, ctx.here) }}</span>{% endmacro %}
+<div class="hd"><h1>History</h1><span class="mut">{{ 'Runs you hid' if ctx.query.hidden else 'Each search, and how it narrowed' }}</span>
+{% if ctx.hidden_runs or ctx.query.hidden %}<div class="end"><a class="btn" href="{{ ctx.url(hidden=none if ctx.query.hidden else 1) }}" data-swap>{{ 'Back to all runs' if ctx.query.hidden else 'Show ' ~ ctx.hidden_runs ~ ' hidden' }}</a></div>{% endif %}</div>
+{% if rows %}
+<div class="box"><table><thead><tr><th>Run</th><th class="num">Open</th><th class="num hide">Match filters</th><th class="num">Good fit</th><th class="num">Reported</th><th class="hide">Missed</th><th class="hide"><span class="sr">Actions</span></th></tr></thead><tbody>
+{% for run, n in rows %}<tr><td><a class="lk t" href="{{ ctx.url('desk', run=run.run_id) }}">{{ k.when(ctx, run.started_at) }}</a></td><td class="num">{{ n.get('collected') | number }}</td><td class="num hide">{{ n.get('passed') | number }}</td><td class="num">{{ n.get('relevant') | number }}</td><td class="num">{{ n.get('reported') | number }}</td><td class="hide mut">{% for board in run.sources_failed[:3] %}{{ board_label(board) }}{{ ', ' if not loop.last }}{% else %}none{% endfor %}{% if run.sources_failed | length > 3 %} and {{ run.sources_failed | length - 3 }} more{% endif %}</td><td class="hide num">{{ back(run) }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% elif not asked %}{{ k.empty('Nothing hidden' if ctx.query.hidden else 'No searches yet') }}{% endif %}
+{% if asked %}
+<div class="h3">Postings you asked about</div>
+<div class="box"><table><tbody>{% for run in asked %}<tr><td><a class="lk t" href="{{ ctx.url('desk', run=run.run_id) }}">{{ run.title }}</a></td><td class="mut num">{{ k.when(ctx, run.started_at) }}</td><td class="hide num">{{ back(run) }}</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}

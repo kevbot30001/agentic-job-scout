@@ -1,0 +1,442 @@
+/* Job Scout's own layout. Buttons, lists, the reader and tables come from the shared kit. */
+
+.sr + .paste {
+  margin-top: 0;
+}
+
+.pl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.p2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.paste details {
+  margin-top: 8px;
+  font-size: 14.5px;
+}
+
+.tip1 {
+  margin: -14px 0 20px;
+  font-size: 14px;
+}
+
+.tip1 summary,
+.paste summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.paste details p {
+  margin: 6px 0 12px;
+}
+
+.asked {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.quiet {
+  padding: 16px 18px;
+  font-size: 14.5px;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+
+.stages {
+  display: none;
+}
+
+.board > section {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--subtle);
+}
+
+.board h3 {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.board h3 span {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.board section > p {
+  font-size: 14px;
+}
+
+.card {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.card + .card {
+  margin-top: 7px;
+}
+
+.card > span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.card .note {
+  padding-left: 8px;
+  border-left: 2px solid var(--line-strong);
+  margin-top: 6px;
+}
+
+.ct {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.card .trk {
+  margin-top: 7px;
+}
+
+.card select {
+  width: 100%;
+  min-height: 32px;
+  font-size: 13.5px;
+}
+
+.card details {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.card summary {
+  color: var(--muted);
+}
+
+.card label {
+  display: block;
+  margin: 6px 0;
+}
+
+.trk {
+  display: flex;
+  gap: 6px;
+}
+
+.pickrow {
+  align-items: center;
+}
+
+.pickrow .end {
+  font-size: 14px;
+}
+
+.fin {
+  margin-top: 12px;
+  font-size: 14.5px;
+}
+
+.fin summary {
+  width: fit-content;
+  color: var(--muted);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cards .card + .card {
+  margin: 0;
+}
+
+.upd {
+  padding: 4px 16px;
+  font-size: 14.5px;
+}
+
+.upd > li {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 0;
+}
+
+.upd > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.upd b {
+  color: var(--ink);
+}
+
+.upd ul {
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+ins {
+  color: var(--ok);
+  text-decoration: none;
+}
+
+del {
+  color: var(--muted);
+}
+
+.solo {
+  margin-top: 10px;
+}
+
+.req {
+  margin-top: 8px;
+}
+
+.req li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.req li::before {
+  content: "?";
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  font: 13px/18px var(--mono);
+  text-align: center;
+  color: var(--muted);
+}
+
+.req .met::before {
+  content: "✓";
+  border-color: var(--ok);
+  background: var(--ok);
+  color: #fff;
+}
+
+.req .partial::before {
+  content: "~";
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.req .gap::before {
+  content: "✗";
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.req q,
+.req small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.rd .small {
+  font-size: 14px;
+}
+
+.ol {
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.ol li {
+  margin-top: 5px;
+}
+
+.rd .notice {
+  margin: 16px 0 0;
+}
+
+.draft form {
+  margin-top: 8px;
+}
+
+.draft p {
+  margin-bottom: 12px;
+  font-size: 14.5px;
+}
+
+.letter {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.rd .ul small {
+  display: block;
+  font-size: 13.5px;
+}
+
+.err td {
+  padding-top: 0;
+  font-size: 14px;
+}
+
+tr:has( + .err) td {
+  border-bottom: 0;
+}
+
+mark {
+  background: var(--warn-soft);
+  box-shadow: 0 1px 0 var(--warn-line);
+  color: inherit;
+}
+
+@media (max-width: 820px) {
+  /* An opened job is a page of its own. */
+
+  .pg:has( > .desk.open) > :not(.desk):not(.notice) {
+    display: none;
+  }
+
+  .stages {
+    display: grid;
+    grid-template-columns: repeat(5, auto);
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .stages a {
+    min-height: 56px;
+    padding: 8px 10px;
+    color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .stages a:hover {
+    text-decoration: none;
+  }
+
+  .stages b {
+    display: block;
+    font: 600 17px var(--mono);
+    color: var(--ink);
+  }
+
+  .stages a[aria-current],
+  .stages a[aria-current] b {
+    background: var(--ink);
+    color: #fff;
+  }
+
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .board > section {
+    display: none;
+    border-top: 0;
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
+
+  .board > .on {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+
+  .board h3 {
+    display: none;
+  }
+
+  .card {
+    padding: 12px;
+    font-size: 15px;
+  }
+
+  .card + .card {
+    margin: 0;
+  }
+
+  .ct {
+    padding-block: 12px;
+    margin-block: -10px -8px;
+  }
+
+  .card select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .tip1 summary,
+  .card summary,
+  .paste summary,
+  .fin summary {
+    min-height: 44px;
+    padding-top: 10px;
+  }
+
+  .asked a {
+    display: inline-block;
+    padding-block: 11px;
+    margin-block: -11px;
+  }
+
+  .h3 > a {
+    padding-block: 11px;
+    margin-block: -11px;
+  }
+
+  .pickrow .end {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .p2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pickrow .end {
+    width: 100%;
+  }
+
+  .stages a {
+    padding-inline: 7px;
+    letter-spacing: -.02em;
+  }
+
+  .upd > li {
+    display: block;
+  }
+
+  .upd form {
+    margin-top: 8px;
+  }
+
+  .rd .act .trk {
+    flex: 1 1 40%;
+  }
+}

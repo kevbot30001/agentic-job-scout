@@ -1,0 +1,74 @@
+{% import "kit.html" as k %}
+{% import "_job.html" as j %}
+{% macro card(c) %}
+{% set entry = c.entry %}
+{% set f = entry.data.service_fields or {} %}
+<article class="card">
+  <a class="ct" href="{{ ctx.url(run=entry.run_id, item=entry.item_id) }}" data-swap>{{ role_of(entry) }}</a><span>{{ f.company | company }}</span>
+  {% if c.saved_only %}<span class="mut">saved</span>{% elif entry.deadline_at and entry.status in ('interested', 'preparing') %}{{ j.deadline(ctx, entry.deadline_at) }}{% else %}<span class="mut">since {{ ctx.when(entry.status_since, 'date') }}</span>{% endif %}
+  {% if not c.saved_only and entry.note %}<span class="note">{{ entry.note }}</span>{% endif %}
+  {{ j.track(ctx, entry.item_id, none if c.saved_only else entry.status, ctx.here, 'Saved, not tracked' if c.saved_only else none) }}
+  {% if not c.saved_only %}<details><summary>Note and deadline</summary>
+    <form method="post" action="{{ ctx.post('items', entry.item_id, 'track') }}" data-live>
+      <input type="hidden" name="next" value="{{ ctx.here }}"><input type="hidden" name="status" value="{{ entry.status }}">
+      <label>Note<textarea class="in1" name="note" rows="2">{{ '\n' }}{{ entry.note or '' }}</textarea></label>
+      <label>Deadline<input class="in1" type="date" name="deadline" value="{{ ctx.when(entry.deadline_at, 'iso') if entry.own_deadline else '' }}"></label>{% if entry.deadline_at and not entry.own_deadline %}<p class="mut">The posting says {{ ctx.when(entry.deadline_at, 'date') }}.</p>{% endif %}
+      <button class="btn sm">Save</button></form></details>{% endif %}
+</article>
+{% endmacro %}
+<h1 class="sr">Desk</h1>
+<form class="paste" method="post" action="{{ ctx.post('operations', 'analyze_posting') }}">
+  <input type="hidden" name="next" value="{{ ctx.here }}">
+  <div class="pl"><input class="in1" type="text" inputmode="url" name="url" aria-label="Link to a job posting" placeholder="Paste a link to any job posting"><button class="btn pri">Analyze</button></div>
+  <details><summary>Paste the text instead</summary>
+    <p class="mut">For sites that block automated reading, such as LinkedIn and Indeed.</p>
+    <label class="f"><b>Posting text</b><textarea class="in1" name="text" rows="6"></textarea></label>
+    <div class="p2"><label class="f"><b>Company</b><input class="in1" name="company"></label><label class="f"><b>Job title</b><input class="in1" name="title"></label></div>
+    <button class="btn">Analyze the text</button></details>
+</form>
+{% if asked and not on_demand %}<p class="mut asked">Recently asked: {% for run in asked %}<a href="{{ ctx.url(run=run.run_id) }}" data-swap>{{ run.title | truncate(60) }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+
+{% if on_demand %}
+<div class="h3"><a href="{{ ctx.url() }}" data-swap>← Back to the desk</a></div>
+<article class="box rd solo">{% if kit %}{{ j.application_kit(ctx, kit) }}{% elif job %}{% set filter = job.service_fields.filter %}{{ j.job(ctx, job, has_resume, note=('Outside your filters: ' ~ (filter.reason or filter.label) ~ '. Analyzed anyway.') if filter else none) }}{% else %}<p>{{ report.envelope.recap }}</p>{% endif %}</article>
+{{ k.run_facts(ctx, report, board_label) }}
+{% else %}
+
+{% if updates %}
+<div class="h3">Changes to jobs you track <span>{{ updates | length }}</span></div>
+<ul class="box upd">{% for item in updates %}{{ j.update(ctx, item) }}{% endfor %}</ul>
+{% endif %}
+
+<div class="h3" id="board">Your applications <span>{{ board.active }} active</span></div>
+{% if board.active %}
+<div class="stages" role="group" aria-label="Show stage">{% for key, _, short in STAGES %}<a href="{{ ctx.url(run=run, stage=key) }}" data-swap{{ ' aria-current="true"' | safe if key == board.stage }}><b>{{ board.stages[key] | length }}</b>{{ short }}</a>{% endfor %}</div>
+<div class="board">
+  {% for key, label, _ in STAGES %}
+  <section class="{{ 'on' if key == board.stage }}" aria-label="{{ label }}"><h3>{{ label }}<span>{{ board.stages[key] | length }}</span></h3>
+    {% for c in board.stages[key] %}{{ card(c) }}{% else %}<p class="mut">Nothing here yet</p>{% endfor %}</section>
+  {% endfor %}
+</div>
+{% else %}<p class="box quiet mut">Nothing tracked yet. Set <b>Track…</b> on a match below and it lands here, by stage.</p>{% endif %}
+{% if board.finished %}<details class="fin"><summary>Finished · {{ board.finished | length }}</summary><div class="cards">{% for c in board.finished %}{{ card(c) }}{% endfor %}</div></details>{% endif %}
+
+{% if report %}
+{% set funnel = report.envelope.coverage.funnel %}
+<div class="h3 pickrow">New matches <span>{{ count }}{% if funnel %} of {{ funnel[0].count | number }} open postings{% endif %}</span> {{ k.outcome(report.envelope.outcome.value) }}{{ k.run_picker(ctx, runs, report.run_id, describe_run) }}</div>
+{% if job %}
+<div class="box desk{{ ' open' if opened }}">
+  <div><ul class="ls">
+    {% for label, items in groups %}<li class="grp">{{ label }}</li>
+    {% for item in items %}
+    {% set f = item.service_fields %}
+    <li><a href="{{ ctx.url(run=run, item=item.id) }}" data-swap{{ ' aria-current="true"' | safe if item.id == job.id }}><b>{{ f.role_title or item.title }}</b><small>{{ k.score((f.fit or {}).score, ((f.fit or {}).score or 0) >= 8, 'Fit') }}<span>{{ f.company | company }}</span>{% if ctx.tracked(item.id) %}<span class="tag a">tracked</span>{% elif (ctx.feedback.get(item.id) or {}).saved %}<span class="tag a">saved</span>{% endif %}{{ j.deadline(ctx, item.dates.deadline_at) }}</small></a></li>
+    {% endfor %}{% endfor %}
+  </ul>{{ k.narrowing(funnel) }}</div>
+  <article class="rd"><a class="back" href="{{ ctx.url(run=run) }}" data-swap>← All matches</a>{{ j.job(ctx, job, has_resume, following, run) }}</article>
+</div>
+{% else %}{{ k.empty('No new matches in this run', 'Every fitting job had been reported before, or none cleared the bar.') }}{% endif %}
+{{ k.run_facts(ctx, report, board_label) }}
+{% else %}
+<div class="h3">New matches</div>
+{{ k.empty('No search yet', 'Check that the profile is yours, then press Run for a first search.', ctx.url('profile'), 'Open the profile') }}
+{% endif %}
+{% endif %}

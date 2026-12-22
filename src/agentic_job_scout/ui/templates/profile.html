@@ -1,0 +1,25 @@
+{% import "kit.html" as k %}
+{{ k.form_start(ctx, 'Profile', 'The job you want and what you bring') }}
+<div class="form">
+  <div>
+    {{ k.area(ctx, 'profile.resume', 'Résumé', 'Checks each requirement against your background. Contact details are removed before the model sees it.', 14, 'Paste your résumé as plain text') }}
+    <details class="tip1"><summary>From a PDF</summary><p class="mut">Run <code>uv run job-scout-resume cv.pdf</code> in <code>agentic-job-scout</code> and paste what it prints.</p></details>
+    {{ k.area(ctx, 'profile.summary', 'The job you want, in plain words', 'Drives the ranking most', 7) }}
+    {{ k.range(ctx, 'ranking.min_fit', 'Lowest fit to report', 6) }}
+    {{ k.integer(ctx, 'ranking.max_items', 'Most jobs per report', 12, 1, 40) }}
+    {{ k.schedule(ctx) }}
+  </div>
+  <div>
+    {{ k.text(ctx, 'profile.label', 'Name of this profile', 'Shown at the top of its reports') }}
+    {{ k.lines(ctx, 'profile.target_roles', 'Target roles', 'Job titles, one per line') }}
+    {{ k.lines(ctx, 'profile.secondary_roles', 'Also fine', 'Titles you would consider, one per line') }}
+    {{ k.lines(ctx, 'profile.locations.countries', 'Countries', 'Two-letter codes, one per line, for example SG') }}
+    {{ k.lines(ctx, 'profile.locations.cities', 'Cities', 'Optional, one per line') }}
+    {{ k.select(ctx, 'profile.locations.remote', 'Remote roles', (('include', 'Include them'), ('exclude', 'Leave them out'), ('only', 'Only remote')), 'include') }}
+    {{ k.pairs(ctx, 'profile.work_authorization', 'Work authorization', 'One country per line, for example SG: citizen. Also permanent_resident or needs_sponsorship.') }}
+    {{ k.lines(ctx, 'profile.dealbreakers', 'Never show', 'Words that rule a posting out, one per line') }}
+    {{ k.lines(ctx, 'companies.avoid', 'Companies to avoid', 'One per line') }}
+    <p class="mut">Companies to watch are on the <a href="{{ ctx.url('companies') }}">Companies</a> tab. Salary floor, sources and the finer settings are in the YAML.</p>
+  </div>
+</div>
+{{ k.form_end() }}

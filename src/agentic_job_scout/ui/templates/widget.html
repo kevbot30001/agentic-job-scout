@@ -1,0 +1,17 @@
+{% import "kit.html" as k %}
+{% macro lead() %}<div class="lead"><span class="big">{{ jobs | length }}</span><span>new {{ 'match' if jobs | length == 1 else 'matches' }}{% if report and report.envelope.coverage.funnel %}, from {{ report.envelope.coverage.funnel[0].count | number }} open postings{% endif %}</span></div>{% endmacro %}
+{% macro list(n) %}<ul class="pk">{% for item in jobs[:n] %}
+{% set f = item.service_fields %}
+<li><a class="lk t" href="{{ ctx.url(run=report.run_id, item=item.id) }}">{{ f.role_title or item.title }}</a>{{ k.score((f.fit or {}).score, ((f.fit or {}).score or 0) >= 8, 'Fit') }}<p>{{ f.company | company }}{% if f.location_label %} · {{ f.location_label }}{% endif %}</p></li>
+{% endfor %}</ul>{% endmacro %}
+{% macro pipe() %}<div class="pipe">{% for key, _, short in STAGES %}<a href="{{ ctx.url(stage=key) }}#board"><b>{{ board.stages[key] | length }}</b>{{ short }}</a>{% endfor %}</div>{% endmacro %}
+{% macro due() %}{% if soon %}<ul class="pk">{% for left, entry in soon %}<li><a class="lk t" href="{{ ctx.url(run=entry.run_id, item=entry.item_id) }}">{{ role_of(entry) }}</a><span class="{{ 'dl' if left <= 7 else 'mut' }}">{{ deadline_text(left) }}</span><p>{{ (entry.data.service_fields or {}).company | company }} · {{ entry.status }}</p></li>{% endfor %}</ul>{% endif %}{% endmacro %}
+{% if not report and not board.active %}
+<p class="mut">{{ (ctx.runs | length | count('search', 'searches')) ~ ' so far, and no job cleared the bar yet.' if latest else 'No search yet. Check the profile, then start a first run.' }}</p>
+<div class="wf"><a href="{{ ctx.url('profile') }}">Open the profile</a></div>
+{% else %}
+{% if size == 'l' %}<div class="cols"><div>{{ lead() }}{{ list(3) }}</div><div>{{ pipe() }}{{ due() }}<p class="mut tip">{% if board.active %}Got a link? Paste it on the desk to have a posting analyzed.{% else %}Set Track on a match and it is counted here.{% endif %}</p></div></div>
+{% elif size == 'm' %}{{ lead() }}<div class="gap2">{{ pipe() }}</div>{{ due() if soon else list(2) }}
+{% else %}{{ lead() }}{{ due() if soon else list(1) }}{% endif %}
+<div class="wf"><a href="{{ ctx.url() }}">Open the desk</a><span>{% if latest and is_latest %}{{ k.when(ctx, latest.started_at) }}{% elif latest %}Nothing new {{ ctx.when(latest.started_at) }}{% endif %}</span></div>
+{% endif %}

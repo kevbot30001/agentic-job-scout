@@ -294,7 +294,7 @@ async def prepare_application(
             ctx,
             config,
             "profile",
-            "Add your résumé (profile.resume in Settings) first: drafts are written only from it.",
+            "Add your résumé on the Profile tab first: drafts are written only from it.",
         )
     await ctx.report_progress("Reading the application form", step="collecting")
     posting = await _hydrate_one(agent, client, posting)
