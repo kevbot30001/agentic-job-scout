@@ -1,0 +1,43 @@
+{
+  "profile": {
+    "label": "AI scientist / engineer — big tech (placeholder)",
+    "summary": "PLACEHOLDER PROFILE, replace before relying on it. I am looking for a role as an AI research scientist or machine learning engineer at a large technology company or a leading AI lab, working on large models, training or inference systems, or applied machine learning in production. I prefer teams that ship research into products and give room to publish. I am not looking for sales, recruiting, data-entry, pure analytics or management roles.",
+    "resume": "",
+    "target_roles": [
+      "machine learning engineer",
+      "AI research scientist",
+      "research engineer, large language models",
+      "applied scientist"
+    ],
+    "secondary_roles": [
+      "software engineer, ML infrastructure",
+      "data scientist, machine learning"
+    ],
+    "keywords": ["PyTorch", "large language models", "deep learning", "LLM", "inference"],
+    "dealbreakers": ["commission only", "unpaid"],
+    "seniority": ["entry", "junior", "mid", "senior"],
+    "employment_types": ["full_time"],
+    "locations": {"countries": ["SG"], "cities": [], "remote": "include"},
+    "work_authorization": {},
+    "priorities": [
+      "works on frontier models or large-scale ML systems",
+      "strong engineering and research culture"
+    ]
+  },
+  "companies": {"watch": [], "avoid": []},
+  "sources": {
+    "directory": {"enabled": true, "tags": []},
+    "mycareersfuture": {"enabled": true, "max_results_per_query": 200},
+    "amazon": {"enabled": true, "countries": ["SGP"], "max_results_per_query": 100},
+    "workday": {"enabled": true, "max_results_per_query": 40}
+  },
+  "search": {
+    "queries": ["machine learning engineer", "AI research scientist", "applied scientist"],
+    "max_age_days": 60,
+    "max_postings_per_run": 4000,
+    "screen_limit": 60
+  },
+  "ranking": {"min_fit": 6, "max_items": 12, "max_secondary_items": 4},
+  "analysis": {"deep_brief": 5, "fit_check": true, "redact_contact_details": true, "application_questions": true},
+  "tracking": {"deadline_warning_days": 7, "follow_up_after_days": 10}
+}

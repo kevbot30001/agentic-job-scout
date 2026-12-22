@@ -1,136 +1,615 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agentic.local/schemas/job-scout/config.v1.json",
-  "title": "Job Scout agent preferences",
-  "description": "Non-secret agent preferences. Deployment settings, secrets, and operating policies live elsewhere.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["profile"],
-  "properties": {
-    "profile": {
-      "type": "object",
+  "$defs": {
+    "AmazonSource": {
       "additionalProperties": false,
-      "required": ["label", "headline", "skills", "locations"],
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Search Amazon's own job site.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "countries": {
+          "description": "Three-letter country codes Amazon filters on (SGP, USA, GBR…).",
+          "items": {
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "title": "Countries",
+          "type": "array"
+        },
+        "max_results_per_query": {
+          "default": 100,
+          "maximum": 500,
+          "minimum": 20,
+          "title": "Max Results Per Query",
+          "type": "integer"
+        }
+      },
+      "title": "AmazonSource",
+      "type": "object"
+    },
+    "AnalysisConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "deep_brief": {
+          "default": 5,
+          "description": "How many top jobs get a full brief: requirements, fit and how to apply.",
+          "maximum": 15,
+          "minimum": 0,
+          "title": "Deep Brief",
+          "type": "integer"
+        },
+        "fit_check": {
+          "default": true,
+          "description": "Check each requirement against your résumé (needs profile.resume).",
+          "title": "Fit Check",
+          "type": "boolean"
+        },
+        "redact_contact_details": {
+          "default": true,
+          "description": "Remove emails, phone numbers, addresses and links from the résumé first.",
+          "title": "Redact Contact Details",
+          "type": "boolean"
+        },
+        "application_questions": {
+          "default": true,
+          "description": "Read the application form's questions where the job board publishes them.",
+          "title": "Application Questions",
+          "type": "boolean"
+        }
+      },
+      "title": "AnalysisConfig",
+      "type": "object"
+    },
+    "CompaniesConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "watch": {
+          "description": "Companies you especially want to hear from: always read, and their postings rank a little higher.",
+          "items": {
+            "$ref": "#/$defs/CompanyRef"
+          },
+          "maxItems": 150,
+          "title": "Watch",
+          "type": "array"
+        },
+        "avoid": {
+          "description": "Companies whose postings are never shown.",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Avoid",
+          "type": "array"
+        }
+      },
+      "title": "CompaniesConfig",
+      "type": "object"
+    },
+    "CompanyRef": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "ats": {
+          "anyOf": [
+            {
+              "enum": [
+                "greenhouse",
+                "lever",
+                "ashby",
+                "workday",
+                "amazon"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Job board system. Leave empty to detect it (Greenhouse, Lever or Ashby).",
+          "title": "Ats"
+        },
+        "slug": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Board name in the job board's URL, e.g. 'stripe'.",
+          "title": "Slug"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9-]+\\.wd\\d+\\.myworkdayjobs\\.com$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Workday only: the career site host, e.g. nvidia.wd5.myworkdayjobs.com.",
+          "title": "Host"
+        },
+        "site": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Workday only: the site name in the career page URL.",
+          "title": "Site"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "CompanyRef",
+      "type": "object"
+    },
+    "DirectorySource": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Read the job boards of the bundled company directory (40+ tech and AI firms).",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "tags": {
+          "description": "Only directory companies with one of these tags (ai, big-tech, fintech…).",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "title": "DirectorySource",
+      "type": "object"
+    },
+    "LocationPreferences": {
+      "additionalProperties": false,
+      "properties": {
+        "countries": {
+          "description": "Countries you can work in, as two-letter codes (SG, US, GB…). Empty means any country. Postings that do not say where they are are kept and flagged.",
+          "items": {
+            "pattern": "^[A-Z]{2}$",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Countries",
+          "type": "array"
+        },
+        "cities": {
+          "description": "Optional: only these cities (matched in the posting's location text).",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Cities",
+          "type": "array"
+        },
+        "remote": {
+          "default": "include",
+          "description": "include: remote jobs open to your countries also count; exclude: on-site and hybrid only; only: remote jobs only.",
+          "enum": [
+            "include",
+            "exclude",
+            "only"
+          ],
+          "title": "Remote",
+          "type": "string"
+        }
+      },
+      "title": "LocationPreferences",
+      "type": "object"
+    },
+    "MyCareersFutureSource": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Search MyCareersFuture, Singapore's national job portal.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "max_results_per_query": {
+          "default": 200,
+          "maximum": 1000,
+          "minimum": 20,
+          "title": "Max Results Per Query",
+          "type": "integer"
+        }
+      },
+      "title": "MyCareersFutureSource",
+      "type": "object"
+    },
+    "ProfileConfig": {
+      "additionalProperties": false,
       "properties": {
         "label": {
-          "type": "string",
+          "description": "Short name for this search, shown in reports and Telegram.",
+          "maxLength": 120,
           "minLength": 1,
-          "description": "Human-readable label. Example profiles should clearly say EXAMPLE."
+          "title": "Label",
+          "type": "string"
         },
-        "headline": {"type": "string", "minLength": 1},
-        "skills": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1},
-          "minItems": 1,
-          "uniqueItems": true
+        "summary": {
+          "default": "",
+          "description": "A few sentences in your own words: what you do, what you want next, and what you do not want. The main signal for ranking.",
+          "maxLength": 3000,
+          "title": "Summary",
+          "type": "string"
         },
-        "locations": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1},
-          "uniqueItems": true
+        "resume": {
+          "default": "",
+          "description": "Your résumé as plain text (import a PDF with the resume tool or paste it). Used to check each requirement against your background. Contact details are removed before any model call when analysis.redact_contact_details is on.",
+          "maxLength": 30000,
+          "title": "Resume",
+          "type": "string"
         },
-        "remote_ok": {"type": "boolean", "default": true},
-        "years_experience": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 60
-        }
-      }
-    },
-    "criteria": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "titles": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1},
-          "uniqueItems": true,
-          "default": []
+        "target_roles": {
+          "description": "Roles you want, e.g. 'machine learning engineer'. Matched by meaning.",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 15,
+          "title": "Target Roles",
+          "type": "array"
+        },
+        "secondary_roles": {
+          "description": "Roles you would consider; they rank lower and are capped in reports.",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 15,
+          "title": "Secondary Roles",
+          "type": "array"
         },
         "keywords": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1},
-          "uniqueItems": true,
-          "default": []
+          "description": "Exact phrases that give a posting a small ranking boost (e.g. 'PyTorch').",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Keywords",
+          "type": "array"
         },
-        "excluded_keywords": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1},
-          "uniqueItems": true,
-          "default": []
+        "dealbreakers": {
+          "description": "Postings whose title or text contains any of these phrases are dropped.",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Dealbreakers",
+          "type": "array"
         },
         "seniority": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1},
-          "uniqueItems": true,
-          "default": []
+          "description": "Levels you want. Titles clearly outside them (e.g. 'Staff' or 'Director' for a junior search) are dropped; titles without a level are kept. Empty means any.",
+          "items": {
+            "enum": [
+              "intern",
+              "entry",
+              "junior",
+              "mid",
+              "senior",
+              "staff",
+              "principal",
+              "manager"
+            ],
+            "type": "string"
+          },
+          "title": "Seniority",
+          "type": "array"
         },
-        "max_age_days": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 90,
-          "default": 14
+        "employment_types": {
+          "description": "Kinds of employment you want. Postings that do not say are kept.",
+          "items": {
+            "enum": [
+              "full_time",
+              "part_time",
+              "contract",
+              "internship",
+              "temporary"
+            ],
+            "type": "string"
+          },
+          "title": "Employment Types",
+          "type": "array"
+        },
+        "locations": {
+          "$ref": "#/$defs/LocationPreferences"
+        },
+        "work_authorization": {
+          "description": "Your status per country, e.g. {SG: citizen, US: needs_sponsorship}. Used only against explicit statements in a posting ('no visa sponsorship', 'citizens only').",
+          "patternProperties": {
+            "^[A-Z]{2}$": {
+              "enum": [
+                "citizen",
+                "permanent_resident",
+                "needs_sponsorship"
+              ],
+              "type": "string"
+            }
+          },
+          "title": "Work Authorization",
+          "type": "object"
+        },
+        "salary_floor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SalaryFloor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Drop postings whose stated maximum pay is below this (same currency only)."
+        },
+        "priorities": {
+          "description": "What makes a job better for you, in your own words.",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 15,
+          "title": "Priorities",
+          "type": "array"
+        },
+        "earliest_start": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When you could start (shown to the model as context).",
+          "title": "Earliest Start"
         }
-      }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "ProfileConfig",
+      "type": "object"
     },
-    "ranking": {
-      "type": "object",
+    "RankingConfig": {
       "additionalProperties": false,
       "properties": {
-        "priorities": {
-          "type": "array",
-          "items": {"type": "string", "minLength": 1},
-          "uniqueItems": true,
-          "default": []
-        },
-        "min_fit_score": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "default": 0.5
+        "min_fit": {
+          "default": 6,
+          "description": "Minimum model fit (0-10) to appear in a report.",
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Min Fit",
+          "type": "integer"
         },
         "max_items": {
-          "type": "integer",
+          "default": 12,
+          "description": "Most jobs in one report.",
+          "maximum": 40,
           "minimum": 1,
-          "maximum": 50,
-          "default": 10
+          "title": "Max Items",
+          "type": "integer"
+        },
+        "max_secondary_items": {
+          "default": 4,
+          "description": "Most jobs matching only a secondary role.",
+          "maximum": 40,
+          "minimum": 0,
+          "title": "Max Secondary Items",
+          "type": "integer"
         }
-      }
+      },
+      "title": "RankingConfig",
+      "type": "object"
     },
-    "sources": {
-      "type": "object",
+    "SalaryFloor": {
       "additionalProperties": false,
       "properties": {
-        "lever": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {"type": "boolean", "default": false},
-            "sites": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["slug"],
-                "properties": {
-                  "slug": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"},
-                  "region": {"type": "string", "enum": ["global", "eu"], "default": "global"}
-                }
-              },
-              "maxItems": 50
-            }
-          }
+        "amount": {
+          "description": "The lowest pay you would consider.",
+          "exclusiveMinimum": 0,
+          "title": "Amount",
+          "type": "number"
         },
-        "example_feed": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Local fixture source for development. Disabled by default.",
-          "properties": {
-            "enabled": {"type": "boolean", "default": false},
-            "fixture_path": {"type": "string", "minLength": 1}
-          }
+        "currency": {
+          "description": "ISO currency code, e.g. SGD.",
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "period": {
+          "default": "year",
+          "enum": [
+            "year",
+            "month",
+            "hour"
+          ],
+          "title": "Period",
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "title": "SalaryFloor",
+      "type": "object"
+    },
+    "SearchConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "queries": {
+          "description": "Search terms for search-based sources (MyCareersFuture, Amazon, Workday). Empty means your target roles.",
+          "items": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Queries",
+          "type": "array"
+        },
+        "max_age_days": {
+          "default": 60,
+          "description": "Drop postings published longer ago than this (when the date is known).",
+          "maximum": 365,
+          "minimum": 1,
+          "title": "Max Age Days",
+          "type": "integer"
+        },
+        "max_postings_per_run": {
+          "default": 4000,
+          "description": "Most postings one run ranks (newest kept); the rest wait for the next run.",
+          "maximum": 20000,
+          "minimum": 100,
+          "title": "Max Postings Per Run",
+          "type": "integer"
+        },
+        "screen_limit": {
+          "default": 60,
+          "description": "How many of the closest postings the model reads per run.",
+          "maximum": 300,
+          "minimum": 5,
+          "title": "Screen Limit",
+          "type": "integer"
+        }
+      },
+      "title": "SearchConfig",
+      "type": "object"
+    },
+    "SourcesConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "$ref": "#/$defs/DirectorySource"
+        },
+        "mycareersfuture": {
+          "$ref": "#/$defs/MyCareersFutureSource"
+        },
+        "amazon": {
+          "$ref": "#/$defs/AmazonSource"
+        },
+        "workday": {
+          "$ref": "#/$defs/WorkdaySource"
+        }
+      },
+      "title": "SourcesConfig",
+      "type": "object"
+    },
+    "TrackingConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_warning_days": {
+          "default": 7,
+          "maximum": 60,
+          "minimum": 1,
+          "title": "Deadline Warning Days",
+          "type": "integer"
+        },
+        "follow_up_after_days": {
+          "default": 10,
+          "description": "Suggest a follow-up this long after you apply.",
+          "maximum": 90,
+          "minimum": 2,
+          "title": "Follow Up After Days",
+          "type": "integer"
+        }
+      },
+      "title": "TrackingConfig",
+      "type": "object"
+    },
+    "WorkdaySource": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Search the Workday career sites of directory and watched companies (NVIDIA, Salesforce, Adobe…). Workday limits request rates, so searches are few.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "max_results_per_query": {
+          "default": 40,
+          "maximum": 200,
+          "minimum": 10,
+          "title": "Max Results Per Query",
+          "type": "integer"
+        }
+      },
+      "title": "WorkdaySource",
+      "type": "object"
     }
-  }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "$ref": "#/$defs/ProfileConfig"
+    },
+    "companies": {
+      "$ref": "#/$defs/CompaniesConfig"
+    },
+    "sources": {
+      "$ref": "#/$defs/SourcesConfig"
+    },
+    "search": {
+      "$ref": "#/$defs/SearchConfig"
+    },
+    "ranking": {
+      "$ref": "#/$defs/RankingConfig"
+    },
+    "analysis": {
+      "$ref": "#/$defs/AnalysisConfig"
+    },
+    "tracking": {
+      "$ref": "#/$defs/TrackingConfig"
+    }
+  },
+  "required": [
+    "profile"
+  ],
+  "title": "Job Scout preferences",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentic.local/schemas/job-scout/config.v2.json",
+  "description": "Non-secret job search preferences. Schedules, limits, notifications and secrets are configured on the platform."
 }
