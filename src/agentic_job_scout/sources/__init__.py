@@ -1,3 +1,4 @@
-from .base import RawPosting, SourceConnector
+from .base import BoardFetch, RawPosting, Salary
+from .http import PoliteClient, SourceError
 
-__all__ = ["RawPosting", "SourceConnector"]
+__all__ = ["BoardFetch", "PoliteClient", "RawPosting", "Salary", "SourceError"]
