@@ -4,13 +4,15 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentic-job-scout"
-version = "0.2.0"
-description = "Job-search agent service built on the Agentic platform contracts."
+version = "0.3.0"
+description = "Job Scout: finds, explains and tracks job openings that fit your profile."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
   "agentic-sdk",
   "httpx>=0.29,<0.30",
+  "numpy>=2.2,<3",
+  "pypdf>=5,<7",
   "pyyaml>=6.0,<7",
 ]
 
@@ -22,6 +24,10 @@ dev = [
 
 [tool.uv.sources]
 agentic-sdk = { path = "../agentic-sdk", editable = true }
+
+[project.scripts]
+job-scout-resume = "agentic_job_scout.resume:main"
+job-scout-companies = "agentic_job_scout.companies:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentic_job_scout"]
