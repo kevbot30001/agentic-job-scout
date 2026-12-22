@@ -603,14 +603,14 @@ src/agentic_job_scout/
 - **Closure** needs two consecutive complete `full_board` reads without the
   posting; failed or truncated reads never close anything.
 - **Company names** are normalised for display ("BYTEDANCE PTE. LTD." →
-  "Bytedance"), and recruitment agencies are excluded from "companies you might
+  "ByteDance"), and recruitment agencies are excluded from "companies you might
   watch".
-- **Model settings** come from the platform's Setup page through a shared settings
+- **Model settings** come from the platform's Connections page through a shared settings
   file (`AGENTIC_MODEL_SETTINGS_FILE`), re-read each run. `quick_effort` drives the
   screen and `thorough_effort` the brief and drafts.
-- **Platform side.** Agent-specific UI lives in a service plugin
-  (`agentic_platform/web/plugins.py` and `templates/plugins/job_scout/`): job cards,
-  update rows, the application kit view, quick actions, stages and Markdown export.
+- **Pages.** Job Scout draws its own pages (`src/agentic_job_scout/ui/`): the desk,
+  companies, history, profile, the Today tile and the Markdown export. The platform frames
+  and cleans them (see `agentic-sdk/docs/ui.md`). This replaced the platform plugin.
   The tracker is platform-owned (`item_tracking`, migration 0006). The queue injects
   `tracked` into `collect_and_report` when the operation schema declares it, as it
   does with `feedback`.

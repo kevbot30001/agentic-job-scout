@@ -116,6 +116,14 @@ uv run python -m agentic_job_scout.smoke_local --analyze https://boards.greenhou
   rather than "machine learning engineer") because exact titles returned only a
   handful of results; ranking does the narrowing.
 
+## Its pages
+
+`src/agentic_job_scout/ui/` draws what you see at `/s/job-scout-ai`: the **Desk** (paste a
+posting, applications by stage, new matches), **Companies** (suggestions, watch list, state
+of each job board), **History** and **Profile**, plus the tile on Today. The platform
+sends the data and saves the forms; only the job boards come from this service's own
+database. See `agentic-sdk/docs/ui.md` for how pages work.
+
 ## Known limitations
 
 - Free sources only: no LinkedIn, Indeed or Glassdoor collection (they forbid
@@ -132,4 +140,4 @@ uv run python -m agentic_job_scout.smoke_local --analyze https://boards.greenhou
 
 One container can serve several configured instances (for example `job-scout-ai`
 and `job-scout-data`), each with its own profile, schedule, reports, bot and
-state. Add one on the platform's Setup page; it starts from the example profile.
+state. Add one on the platform's Services page; it starts from the example profile.
