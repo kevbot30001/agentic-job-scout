@@ -53,19 +53,21 @@ from .prompts import SeekerContext
 from .reporting import (
     UPDATE_ORDER,
     Selected,
+    Update,
     build_report,
     make_job_item,
     make_suggestion_item,
     make_update_item,
 )
-from .retrieval import Anchor, Embedder, rank_postings
+from .retrieval import Anchor, Embedder, Ranked, rank_postings
+from .schemas import Screening
 from .screening import brief_postings, screen_postings, verify_brief
 from .sources import ats, search
 from .sources.base import BoardFetch
 from .sources.directory import Company, load_directory, plan_boards
 from .sources.http import PoliteClient, SourceError
 from .store import JobStore
-from .tracking import check_tracked, parse_tracked
+from .tracking import TrackedJob, check_tracked, parse_tracked
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +100,56 @@ class Fetchers:
 class PendingCommit:
     seen: list[tuple[str, str, int | None, str | None]] = field(default_factory=list)
     markers: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class Run:
+    """What every stage of one run uses, and the three lists they add to."""
+
+    ctx: RunContext
+    config: JobScoutConfig
+    now: datetime
+    feedback: Feedback
+    tracked: list[TrackedJob]
+    context: SeekerContext
+    max_items: int
+    get_model: Callable[[], StructuredModel]
+    embedder: Embedder | None
+    client: PoliteClient
+    pending: PendingCommit
+    notes: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def watched(self) -> set[str]:
+        return {company_key(ref.name) for ref in self.config.companies.watch}
+
+
+@dataclass(slots=True)
+class Recorded:
+    """What the sources returned, once stored."""
+
+    postings: list[Posting] = field(default_factory=list)
+    by_job: dict[str, Posting] = field(default_factory=dict)
+    checked: list[str] = field(default_factory=list)
+    failures: list[SourceFailure] = field(default_factory=list)
+    checkpoints: list[SourceCheckpoint] = field(default_factory=list)
+    newly_closed: int = 0
+
+
+@dataclass(slots=True)
+class Filtered:
+    unseen: dict[str, Posting]
+    passed: list[tuple[Posting, str, list[str]]]  # posting, job, what to flag about it
+    dropped: dict[str, int]  # how many each rule left out
+
+
+@dataclass(slots=True)
+class Shortlist:
+    shortlist: list[Ranked]
+    method: str
+    postings: dict[str, Posting]  # with full descriptions, by posting
+    flags: dict[str, list[str]]  # by job
 
 
 def build_anchors(config: JobScoutConfig, feedback: Feedback) -> list[Anchor]:
@@ -159,6 +211,82 @@ def search_queries(queries: list[str], limit: int = 8) -> list[str]:
 
 def _plural(count: int, word: str) -> str:
     return f"{count:,} {word}" + ("" if count == 1 else "s")
+
+
+def _max_items(ctx: RunContext, config: JobScoutConfig) -> int:
+    """The profile's limit, or a lower one that this run asks for."""
+    requested = ctx.operation_input.get("max_items")
+    if isinstance(requested, int) and not isinstance(requested, bool) and requested > 0:
+        return min(config.ranking.max_items, requested)
+    return config.ranking.max_items
+
+
+def _funnel(
+    run: Run,
+    found: Recorded,
+    filtered: Filtered,
+    ranked: Shortlist,
+    relevant: list[Selected],
+    selected: list[Selected],
+) -> list[FunnelStage]:
+    """How many postings were left after each step."""
+    filter_detail = "; ".join(
+        f"{count:,} {FILTER_LABELS.get(key, key)}"
+        for key, count in sorted(filtered.dropped.items(), key=lambda kv: -kv[1])
+    )
+    return [
+        FunnelStage(
+            key="collected",
+            label="Open postings read",
+            count=len(found.by_job),
+            detail=f"{len(set(found.checked))} sources"
+            + (
+                f"; {found.newly_closed:,} closed since the last read" if found.newly_closed else ""
+            ),
+        ),
+        FunnelStage(
+            key="unseen",
+            label="Not judged before",
+            count=len(filtered.unseen),
+            detail=f"{len(found.by_job) - len(filtered.unseen):,} already judged or tracked"
+            if len(found.by_job) != len(filtered.unseen)
+            else None,
+        ),
+        FunnelStage(
+            key="passed",
+            label="Match your constraints",
+            count=len(filtered.passed),
+            detail=(filter_detail or "location, level, type and dealbreakers")[:240],
+        ),
+        FunnelStage(
+            key="shortlisted",
+            label="Closest to your profile",
+            count=len(ranked.shortlist),
+            detail=f"ranked by {ranked.method}; the model read each",
+        ),
+        FunnelStage(
+            key="relevant",
+            label="Good fit",
+            count=len(relevant),
+            detail=f"fit {run.config.ranking.min_fit}/10 or higher",
+        ),
+        FunnelStage(
+            key="reported",
+            label="In this report",
+            count=len(selected),
+            detail=f"{sum(1 for s in selected if s.brief)} briefed in full",
+        ),
+    ]
+
+
+def _recap(selected: list[Selected], updates: list[Update], collected: int) -> str:
+    attention = [u for u in updates if u.kind in {"deadline", "closed"}]
+    parts = [f"{len(selected)} new for you out of {collected:,} open postings"]
+    if attention:
+        parts.append(_plural(len(attention), "tracked job") + " need attention")
+    if len(updates) > len(attention):
+        parts.append(_plural(len(updates) - len(attention), "other update"))
+    return " · ".join(parts) + "."
 
 
 class JobScoutAgent:
@@ -227,9 +355,24 @@ class JobScoutAgent:
                         self, ctx, config, get_model, client, pending
                     )
                 embedder = self._embedder_factory()
-                return await self._collect_and_report(
-                    ctx, config, get_model, embedder, client, pending
+                feedback = Feedback.model_validate(ctx.operation_input.get("feedback") or {})
+                run = Run(
+                    ctx=ctx,
+                    config=config,
+                    now=self._now(),
+                    feedback=feedback,
+                    tracked=parse_tracked(ctx.operation_input.get("tracked")),
+                    context=SeekerContext(
+                        liked_titles=[s.title for s in feedback.liked],
+                        disliked_titles=[s.title for s in feedback.disliked],
+                    ),
+                    max_items=_max_items(ctx, config),
+                    get_model=get_model,
+                    embedder=embedder,
+                    client=client,
+                    pending=pending,
                 )
+                return await self._collect_and_report(run)
         except BaseException:
             self._pending.pop(ctx.run_id, None)
             raise
@@ -406,40 +549,78 @@ class JobScoutAgent:
             )
         return out
 
-    async def _collect_and_report(
-        self,
-        ctx: RunContext,
-        config: JobScoutConfig,
-        get_model: Callable[[], StructuredModel],
-        embedder: Embedder | None,
-        client: PoliteClient,
-        pending: PendingCommit,
-    ) -> ReportEnvelope:
-        now = self._now()
-        notes: list[str] = []
-        warnings: list[str] = []
-        feedback = Feedback.model_validate(ctx.operation_input.get("feedback") or {})
-        tracked = parse_tracked(ctx.operation_input.get("tracked"))
-        max_items = config.ranking.max_items
-        requested = ctx.operation_input.get("max_items")
-        if isinstance(requested, int) and not isinstance(requested, bool) and requested > 0:
-            max_items = min(max_items, requested)
+    async def _collect_and_report(self, run: Run) -> ReportEnvelope:
+        companies, reads = await self._collect(run)
+        found = await self._record(run, reads)
+        filtered = await self._filter(run, found.by_job)
+        ranked = await self._rank(run, filtered.passed)
+        judgments = await self._screen(run, ranked)
+        relevant = await self._relevant(run, ranked, judgments)
+        selected = select_items(
+            relevant,
+            max_items=run.max_items,
+            max_secondary=run.config.ranking.max_secondary_items,
+        )
+        await self._brief(run, selected)
+        updates = await self._check_tracked(run, found.by_job)
 
-        # 1. Plan and collect ----------------------------------------------------------
-        await ctx.report_progress("Preparing your search", step="preparing")
+        await run.ctx.report_progress("Writing the report", step="compiling")
+        run.pending.seen.extend(
+            (s.job_id, "reported", s.screening.fit, s.posting.content_hash) for s in selected
+        )
+        ordered = sorted(selected, key=lambda s: not s.brief)  # briefed in full first
+        items = [make_update_item(u) for u in updates]
+        items += [make_job_item(s, now=run.now, pick="top" if s.brief else "more") for s in ordered]
+        items += self._suggestions(relevant, companies, run.watched)
+        report = build_report(
+            run_id=run.ctx.run_id,
+            label=run.config.profile.label,
+            items=items,
+            coverage=CoverageInfo(
+                sources_checked=found.checked,
+                sources_failed=found.failures,
+                items_examined=len(found.by_job),
+                source_checkpoints=found.checkpoints,
+                funnel=_funnel(run, found, filtered, ranked, relevant, selected),
+                notes=run.notes,
+            ),
+            warnings=run.warnings,
+            window=CollectionWindow(start=run.now - timedelta(days=1), end=run.now),
+            generated_at=self._now(),
+            recap=_recap(selected, updates, len(found.by_job)),
+            highlights=[
+                f"{s.posting.title} at {s.posting.company} (fit {s.screening.fit}/10)"
+                for s in ordered[:3]
+            ],
+            sources=sorted({p.source for p in found.postings}),
+        )
+        await run.ctx.report_progress(
+            f"Report ready: {len(selected)} jobs, {len(updates)} updates",
+            step="compiling",
+            current=len(items),
+            total=len(items),
+        )
+        return report
+
+    # -- 1. collect ------------------------------------------------------------------
+    async def _collect(
+        self, run: Run
+    ) -> tuple[list[Company], list[tuple[Company | None, BoardFetch]]]:
+        """Every company of the plan, and what its board and the searches returned."""
+        await run.ctx.report_progress("Preparing your search", step="preparing")
         resolved_cache = await self.store.cache_get(
-            RESOLVER_SCOPE, [company_key(ref.name) for ref in config.companies.watch]
+            RESOLVER_SCOPE, [company_key(ref.name) for ref in run.config.companies.watch]
         )
         plan, learned = await plan_boards(
-            config,
-            client,
+            run.config,
+            run.client,
             resolved=resolved_cache,
             directory=self._directory if self._directory is not None else load_directory(),
         )
         if learned:
             await self.store.cache_put(RESOLVER_SCOPE, "resolver", list(learned.items()))
         if plan.unresolved:
-            warnings.append(
+            run.warnings.append(
                 "No public job board was found for "
                 + ", ".join(plan.unresolved)
                 + ". Add its board under companies.watch (ats and slug) to include it."
@@ -457,26 +638,26 @@ class JobScoutAgent:
                 continue
             companies.append(company)
         if skipped_dead:
-            notes.append(
+            run.notes.append(
                 "Skipped directory boards that have not existed for three runs: "
                 + ", ".join(skipped_dead)
                 + "."
             )
-        reads = await self._read_boards(ctx, config, client, companies)
+        reads = await self._read_boards(run.ctx, run.config, run.client, companies)
+        return plan.companies, reads
 
-        # 2. Normalize, record, infer closures -----------------------------------------
-        await ctx.report_progress("Recording postings and checking for closures", step="collecting")
-        failures: list[SourceFailure] = []
-        checkpoints: list[SourceCheckpoint] = []
-        checked: list[str] = []
-        read_postings: list[Posting] = []
+    # -- 2. record -------------------------------------------------------------------
+    async def _record(self, run: Run, reads: list[tuple[Company | None, BoardFetch]]) -> Recorded:
+        """Store what was read, close what has gone, and keep one posting per job."""
+        await run.ctx.report_progress(
+            "Recording postings and checking for closures", step="collecting"
+        )
+        found = Recorded()
         mapping: dict[str, str] = {}
-        newly_closed = 0
-        by_board_count: dict[str, int] = {}
         for company, fetch in reads:
-            if fetch.board in checked:
+            if fetch.board in found.checked:
                 continue
-            checked.append(fetch.board)
+            found.checked.append(fetch.board)
             postings = [
                 normalize(
                     raw, company_name=company.name if company and company.ats != "amazon" else None
@@ -485,21 +666,20 @@ class JobScoutAgent:
             ]
             postings = list({p.posting_id: p for p in postings}.values())
             if postings:
-                mapping.update(await self.store.upsert_postings(postings, now))
-            read_postings.extend(postings)
-            by_board_count[fetch.board] = len(postings)
+                mapping.update(await self.store.upsert_postings(postings, run.now))
+            found.postings.extend(postings)
             failed = fetch.error is not None and not fetch.postings
             closed = await self.store.record_board(
                 fetch.board,
                 fetch.kind,
-                now=now,
+                now=run.now,
                 complete=fetch.complete and not failed,
                 count=len(postings),
                 error=fetch.error if failed else None,
             )
-            newly_closed += len(closed)
+            found.newly_closed += len(closed)
             if failed:
-                failures.append(
+                found.failures.append(
                     SourceFailure(
                         source_id=fetch.board,
                         error=(fetch.error or "unknown error")[:500],
@@ -507,121 +687,136 @@ class JobScoutAgent:
                     )
                 )
             elif fetch.error:
-                warnings.append(f"{fetch.board}: some searches failed ({fetch.error[:200]}).")
+                run.warnings.append(f"{fetch.board}: some searches failed ({fetch.error[:200]}).")
             if fetch.note:
-                (notes if fetch.complete else warnings).append(fetch.note)
-            checkpoints.append(
+                (run.notes if fetch.complete else run.warnings).append(fetch.note)
+            found.checkpoints.append(
                 SourceCheckpoint(
                     source_id=fetch.board,
-                    checkpoint=f"{len(postings)} postings at {now:%Y-%m-%d %H:%M}Z"
+                    checkpoint=f"{len(postings)} postings at {run.now:%Y-%m-%d %H:%M}Z"
                     if not failed
                     else "not read",
                     advanced=not failed and fetch.complete,
                 )
             )
-        if failures:
-            names = ", ".join(f.source_id for f in failures[:6])
-            more = f" and {len(failures) - 6} more" if len(failures) > 6 else ""
-            notes.append(
-                f"{_plural(len(failures), 'source')} could not be read this run ({names}{more}); "
-                "their postings are missing here and nothing was marked closed because of it."
+        if found.failures:
+            names = ", ".join(f.source_id for f in found.failures[:6])
+            more = f" and {len(found.failures) - 6} more" if len(found.failures) > 6 else ""
+            run.notes.append(
+                f"{_plural(len(found.failures), 'source')} could not be read this run ({names}"
+                f"{more}); their postings are missing here and nothing was marked closed because "
+                "of it."
             )
-
-        # 3. Canonical jobs this instance has not judged, then filters -------------------
-        by_job: dict[str, Posting] = {}
-        for posting in read_postings:
+        for posting in found.postings:
             job_id = mapping.get(posting.posting_id, posting.posting_id)
-            current = by_job.get(job_id)
+            current = found.by_job.get(job_id)
             if current is None or (not current.description and posting.description):
-                by_job[job_id] = posting
-        seen = await self.store.seen(ctx.instance_id, list(by_job))
-        tracked_ids = {job.job_id for job in tracked}
+                found.by_job[job_id] = posting
+        return found
+
+    # -- 3. filter -------------------------------------------------------------------
+    async def _filter(self, run: Run, by_job: dict[str, Posting]) -> Filtered:
+        """Jobs not judged yet that meet the hard rules."""
+        seen = await self.store.seen(run.ctx.instance_id, list(by_job))
+        tracked_ids = {job.job_id for job in run.tracked}
         unseen = {jid: p for jid, p in by_job.items() if jid not in seen and jid not in tracked_ids}
         filter_counts: dict[str, int] = {}
         passed: list[tuple[Posting, str, list[str]]] = []
         for job_id, posting in unseen.items():
-            decision = evaluate(posting, config, now=now)
+            decision = evaluate(posting, run.config, now=run.now)
             if decision.passed:
                 passed.append((posting, job_id, decision.flags))
             else:
                 filter_counts[decision.key or "other"] = (
                     filter_counts.get(decision.key or "other", 0) + 1
                 )
-        if len(passed) > config.search.max_postings_per_run:
+        if len(passed) > run.config.search.max_postings_per_run:
             passed.sort(
                 key=lambda row: (
-                    row[0].posted_at or datetime.min.replace(tzinfo=now.tzinfo),
+                    row[0].posted_at or datetime.min.replace(tzinfo=run.now.tzinfo),
                     row[1],
                 ),
                 reverse=True,
             )
-            dropped = len(passed) - config.search.max_postings_per_run
-            passed = passed[: config.search.max_postings_per_run]
-            warnings.append(
+            dropped = len(passed) - run.config.search.max_postings_per_run
+            passed = passed[: run.config.search.max_postings_per_run]
+            run.warnings.append(
                 f"{dropped:,} older postings were left for the next run to stay within "
-                f"search.max_postings_per_run ({config.search.max_postings_per_run:,})."
+                f"search.max_postings_per_run ({run.config.search.max_postings_per_run:,})."
             )
+        return Filtered(unseen, passed, filter_counts)
 
-        # 4. Rank, hydrate, screen -------------------------------------------------------
-        await ctx.report_progress(
+    # -- 4. rank, then screen ----------------------------------------------------------
+    async def _rank(self, run: Run, passed: list[tuple[Posting, str, list[str]]]) -> Shortlist:
+        """The postings closest to the profile, with their full text."""
+        await run.ctx.report_progress(
             f"Ranking {len(passed):,} postings against your profile",
             step="ranking",
             total=len(passed),
         )
 
         async def ranking_progress(done: int, total: int) -> None:
-            await ctx.report_progress(
+            await run.ctx.report_progress(
                 f"Embedded {done:,} of {total:,} postings",
                 step="ranking",
                 current=done,
                 total=total,
             )
 
-        watched = {company_key(ref.name) for ref in config.companies.watch}
         ranking = await rank_postings(
             [(posting, job_id) for posting, job_id, _ in passed],
-            build_anchors(config, feedback),
+            build_anchors(run.config, run.feedback),
             store=self.store,
-            embedder=embedder,
-            keywords=list(config.profile.keywords),
-            watched=watched,
-            now=now,
+            embedder=run.embedder,
+            keywords=list(run.config.profile.keywords),
+            watched=run.watched,
+            now=run.now,
             on_progress=ranking_progress,
         )
         if ranking.note:
-            notes.append(ranking.note)
+            run.notes.append(ranking.note)
         flags_by_job = {job_id: flags for _, job_id, flags in passed}
-        shortlist = ranking.ranked[: config.search.screen_limit]
-        hydrated = await self._hydrate(client, [r.posting for r in shortlist], now, notes)
+        shortlist = ranking.ranked[: run.config.search.screen_limit]
+        hydrated = await self._hydrate(
+            run.client, [r.posting for r in shortlist], run.now, run.notes
+        )
         hydrated_by_id = {p.posting_id: p for p in hydrated}
         shortlist = [r for r in shortlist if r.posting.posting_id in hydrated_by_id]
-        context = SeekerContext(
-            liked_titles=[s.title for s in feedback.liked],
-            disliked_titles=[s.title for s in feedback.disliked],
+        return Shortlist(shortlist, ranking.method, hydrated_by_id, flags_by_job)
+
+    async def _screen(self, run: Run, ranked: Shortlist) -> dict[str, Screening]:
+        """The model's judgment of each shortlisted posting, by posting."""
+        shortlist, hydrated_by_id = ranked.shortlist, ranked.postings
+        if not shortlist:
+            return {}
+        await run.ctx.report_progress(
+            f"Reading the {len(shortlist)} closest postings",
+            step="screening",
+            total=len(shortlist),
         )
-        judgments = {}
-        if shortlist:
-            await ctx.report_progress(
-                f"Reading the {len(shortlist)} closest postings",
-                step="screening",
-                total=len(shortlist),
+        outcome = await screen_postings(
+            run.get_model(),
+            self.store,
+            instance_id=run.ctx.instance_id,
+            config=run.config,
+            context=run.context,
+            postings=[hydrated_by_id[r.posting.posting_id] for r in shortlist],
+        )
+        judgments = outcome.judgments
+        if outcome.unjudged:
+            run.warnings.append(
+                f"{len(outcome.unjudged)} of {len(shortlist)} shortlisted could not be "
+                "judged because the model failed ("
+                + "; ".join(dict.fromkeys(outcome.errors))[:200]
+                + "). They will be retried next run."
             )
-            outcome = await screen_postings(
-                get_model(),
-                self.store,
-                instance_id=ctx.instance_id,
-                config=config,
-                context=context,
-                postings=[hydrated_by_id[r.posting.posting_id] for r in shortlist],
-            )
-            judgments = outcome.judgments
-            if outcome.unjudged:
-                warnings.append(
-                    f"{len(outcome.unjudged)} of {len(shortlist)} shortlisted could not be "
-                    "judged because the model failed ("
-                    + "; ".join(dict.fromkeys(outcome.errors))[:200]
-                    + "). They will be retried next run."
-                )
+        return judgments
+
+    async def _relevant(
+        self, run: Run, ranked: Shortlist, judgments: dict[str, Screening]
+    ) -> list[Selected]:
+        """What the model rated high enough, best first. Marks all it judged as seen."""
+        shortlist, flags_by_job = ranked.shortlist, ranked.flags
         first_seen = {}
         if shortlist:
             rows = await self.store.postings_by_job([r.job_id for r in shortlist])
@@ -631,189 +826,100 @@ class JobScoutAgent:
                 if reopened:
                     flags_by_job.setdefault(job_id, []).append("reposted")
         relevant: list[Selected] = []
-        for ranked in shortlist:
-            posting = hydrated_by_id[ranked.posting.posting_id]
+        for item in shortlist:
+            posting = ranked.postings[item.posting.posting_id]
             judgment = judgments.get(posting.posting_id)
             if judgment is None:
                 continue
-            pending.seen.append((ranked.job_id, "screened", judgment.fit, None))
-            if judgment.fit < config.ranking.min_fit:
+            run.pending.seen.append((item.job_id, "screened", judgment.fit, None))
+            if judgment.fit < run.config.ranking.min_fit:
                 continue
             relevant.append(
                 Selected(
                     posting=posting,
-                    job_id=ranked.job_id,
+                    job_id=item.job_id,
                     screening=judgment,
-                    secondary=_is_secondary(config, judgment.role, ranked.matched_kind),
-                    watched=ranked.watched,
-                    flags=[f for f in flags_by_job.get(ranked.job_id, []) if f != "reposted"],
-                    matched=ranked.matched,
-                    first_seen_at=first_seen.get(ranked.job_id),
-                    reposted="reposted" in flags_by_job.get(ranked.job_id, []),
+                    secondary=_is_secondary(run.config, judgment.role, item.matched_kind),
+                    watched=item.watched,
+                    flags=[f for f in flags_by_job.get(item.job_id, []) if f != "reposted"],
+                    matched=item.matched,
+                    first_seen_at=first_seen.get(item.job_id),
+                    reposted="reposted" in flags_by_job.get(item.job_id, []),
                 )
             )
         relevant.sort(key=lambda s: (-s.screening.fit, s.secondary, s.job_id))
-        selected = select_items(
-            relevant, max_items=max_items, max_secondary=config.ranking.max_secondary_items
-        )
+        return relevant
 
-        # 5. Briefs ----------------------------------------------------------------------
-        deep = [s for s in selected if not s.secondary][: config.analysis.deep_brief]
+    # -- 5. brief --------------------------------------------------------------------
+    async def _brief(self, run: Run, selected: list[Selected]) -> None:
+        """Read the best jobs in full and note the checked result on them."""
+        deep = [s for s in selected if not s.secondary][: run.config.analysis.deep_brief]
         deep += [s for s in selected if s.secondary][
-            : max(0, config.analysis.deep_brief - len(deep))
+            : max(0, run.config.analysis.deep_brief - len(deep))
         ]
+        if not deep:
+            return
+        await run.ctx.report_progress(
+            f"Briefing the top {len(deep)} jobs in full", step="briefing", total=len(deep)
+        )
+        questions = await self._questions(run.client, run.config, deep)
+        resume = resume_for_model(run.config) if run.config.analysis.fit_check else ""
+        briefs = await brief_postings(
+            run.get_model(),
+            self.store,
+            instance_id=run.ctx.instance_id,
+            config=run.config,
+            context=run.context,
+            postings=[s.posting for s in deep],
+            resume=resume,
+            questions=questions,
+        )
         dropped_claims = 0
-        if deep:
-            await ctx.report_progress(
-                f"Briefing the top {len(deep)} jobs in full", step="briefing", total=len(deep)
+        for item in deep:
+            item.questions = questions.get(item.posting.posting_id, [])
+            brief = briefs.briefs.get(item.posting.posting_id)
+            if brief is None:
+                continue
+            item.brief, dropped = verify_brief(brief, item.posting, resume=resume, now=run.now)
+            dropped_claims += dropped
+        if briefs.errors:
+            run.notes.append(
+                f"{_plural(len(briefs.errors), 'brief')} failed and show the short "
+                "assessment instead: " + "; ".join(briefs.errors)[:240]
             )
-            questions = await self._questions(client, config, deep)
-            resume = resume_for_model(config) if config.analysis.fit_check else ""
-            briefs = await brief_postings(
-                get_model(),
-                self.store,
-                instance_id=ctx.instance_id,
-                config=config,
-                context=context,
-                postings=[s.posting for s in deep],
-                resume=resume,
-                questions=questions,
+        if dropped_claims:
+            run.notes.append(
+                f"{_plural(dropped_claims, 'model claim')} could not be matched word for "
+                "word to the posting and were left out."
             )
-            for item in deep:
-                item.questions = questions.get(item.posting.posting_id, [])
-                brief = briefs.briefs.get(item.posting.posting_id)
-                if brief is None:
-                    continue
-                item.brief, dropped = verify_brief(brief, item.posting, resume=resume, now=now)
-                dropped_claims += dropped
-            if briefs.errors:
-                notes.append(
-                    f"{_plural(len(briefs.errors), 'brief')} failed and show the short "
-                    "assessment instead: " + "; ".join(briefs.errors)[:240]
-                )
-            if dropped_claims:
-                notes.append(
-                    f"{_plural(dropped_claims, 'model claim')} could not be matched word for "
-                    "word to the posting and were left out."
-                )
-            if config.analysis.fit_check and not config.profile.resume.strip():
-                notes.append(
-                    "No résumé in your profile, so requirements were not checked against your "
-                    "background. Add it on the Profile tab."
-                )
+        if run.config.analysis.fit_check and not run.config.profile.resume.strip():
+            run.notes.append(
+                "No résumé in your profile, so requirements were not checked against your "
+                "background. Add it on the Profile tab."
+            )
 
-        # 6. Tracked jobs ----------------------------------------------------------------
-        updates = []
-        if tracked:
-            await ctx.report_progress(f"Checking {len(tracked)} tracked jobs", step="tracking")
-            await self._refresh_tracked(client, tracked, by_job, now)
-            tracking = await check_tracked(
-                self.store, instance_id=ctx.instance_id, tracked=tracked, config=config, now=now
+    # -- 6. tracked jobs ---------------------------------------------------------------
+    async def _check_tracked(self, run: Run, by_job: dict[str, Posting]) -> list[Update]:
+        """What changed on the jobs you applied to or are following."""
+        if not run.tracked:
+            return []
+        await run.ctx.report_progress(f"Checking {len(run.tracked)} tracked jobs", step="tracking")
+        await self._refresh_tracked(run.client, run.tracked, by_job, run.now)
+        tracking = await check_tracked(
+            self.store,
+            instance_id=run.ctx.instance_id,
+            tracked=run.tracked,
+            config=run.config,
+            now=run.now,
+        )
+        updates = sorted(tracking.updates, key=lambda u: (UPDATE_ORDER.get(u.kind, 9), u.job_id))
+        run.pending.markers.extend(tracking.markers)
+        if tracking.unknown:
+            run.notes.append(
+                f"{_plural(tracking.unknown, 'tracked job')} could not be found in the "
+                "posting store and were not checked."
             )
-            updates = sorted(
-                tracking.updates, key=lambda u: (UPDATE_ORDER.get(u.kind, 9), u.job_id)
-            )
-            pending.markers.extend(tracking.markers)
-            if tracking.unknown:
-                notes.append(
-                    f"{_plural(tracking.unknown, 'tracked job')} could not be found in the "
-                    "posting store and were not checked."
-                )
-
-        # 7. Report ----------------------------------------------------------------------
-        await ctx.report_progress("Writing the report", step="compiling")
-        ordered = [s for s in selected if s.brief] + [s for s in selected if not s.brief]
-        items = [make_update_item(u) for u in updates]
-        items += [make_job_item(s, now=now, pick="top" if s.brief else "more") for s in ordered]
-        for s in selected:
-            pending.seen.append((s.job_id, "reported", s.screening.fit, s.posting.content_hash))
-        suggestions = self._suggestions(relevant, plan.companies, watched)
-        items += suggestions
-        collected = len(by_job)
-        filter_detail = "; ".join(
-            f"{count:,} {FILTER_LABELS.get(key, key)}"
-            for key, count in sorted(filter_counts.items(), key=lambda kv: -kv[1])
-        )
-        funnel = [
-            FunnelStage(
-                key="collected",
-                label="Open postings read",
-                count=collected,
-                detail=f"{len(set(checked))} sources"
-                + (f"; {newly_closed:,} closed since the last read" if newly_closed else ""),
-            ),
-            FunnelStage(
-                key="unseen",
-                label="Not judged before",
-                count=len(unseen),
-                detail=f"{len(by_job) - len(unseen):,} already judged or tracked"
-                if len(by_job) != len(unseen)
-                else None,
-            ),
-            FunnelStage(
-                key="passed",
-                label="Match your constraints",
-                count=len(passed),
-                detail=(filter_detail or "location, level, type and dealbreakers")[:240],
-            ),
-            FunnelStage(
-                key="shortlisted",
-                label="Closest to your profile",
-                count=len(shortlist),
-                detail=f"ranked by {ranking.method}; the model read each",
-            ),
-            FunnelStage(
-                key="relevant",
-                label="Good fit",
-                count=len(relevant),
-                detail=f"fit {config.ranking.min_fit}/10 or higher",
-            ),
-            FunnelStage(
-                key="reported",
-                label="In this report",
-                count=len(selected),
-                detail=f"{sum(1 for s in selected if s.brief)} briefed in full",
-            ),
-        ]
-        coverage = CoverageInfo(
-            sources_checked=checked,
-            sources_failed=failures,
-            items_examined=collected,
-            source_checkpoints=checkpoints,
-            funnel=funnel,
-            notes=notes,
-        )
-        attention = [u for u in updates if u.kind in {"deadline", "closed"}]
-        parts = [f"{len(selected)} new for you out of {collected:,} open postings"]
-        if attention:
-            parts.append(_plural(len(attention), "tracked job") + " need attention")
-        if len(updates) > len(attention):
-            parts.append(_plural(len(updates) - len(attention), "other update"))
-        recap = " · ".join(parts) + "."
-        highlights = [
-            f"{s.posting.title} at {s.posting.company} (fit {s.screening.fit}/10)"
-            for s in ordered[:3]
-        ]
-        kinds = sorted({p.source for p in read_postings})
-        report = build_report(
-            run_id=ctx.run_id,
-            label=config.profile.label,
-            items=items,
-            coverage=coverage,
-            warnings=warnings,
-            window=CollectionWindow(start=now - timedelta(days=1), end=now),
-            generated_at=self._now(),
-            recap=recap,
-            highlights=highlights,
-            sources=kinds,
-        )
-        await ctx.report_progress(
-            f"Report ready: {len(selected)} jobs, {len(updates)} updates",
-            step="compiling",
-            current=len(items),
-            total=len(items),
-        )
-        return report
+        return updates
 
     async def _questions(
         self, client: PoliteClient, config: JobScoutConfig, items: list[Selected]
